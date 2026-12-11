@@ -1,6 +1,6 @@
 # github.com/a-h/depot
 
-Storage for Go, Nix, NPM, and Python packages.
+Storage for Go, Nix, NPM, and Python packages, and raw files.
 
 ## Features
 
@@ -221,6 +221,35 @@ Or configure pip permanently in `pip.conf` or `~/.pip/pip.conf`:
 [global]
 index-url = http://localhost:8080/python/simple/
 ```
+
+## Raw file usage
+
+Raw repositories store any file at a path chosen by the client. Files are addressed as `/raw/<repository>/<path>`. The first path segment is the repository name, and a repository is created by the first upload to it.
+
+Each path segment must contain only `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`, and must not be empty, `.`, or `..`. Other paths receive a 400 response.
+
+### 1. Upload a file
+
+```bash
+curl --fail --upload-file app.tar.gz http://localhost:8080/raw/releases/v1.0.0/app.tar.gz
+curl --fail --upload-file project.json http://localhost:8080/raw/manifests/project.json
+```
+
+`--fail` makes `curl` exit with a non-zero status when the server returns an HTTP error, such as 400 or 401, instead of exiting with status 0.
+
+Uploading to an existing path replaces the file.
+
+If authentication is enabled, uploads require a key with write permission. Use `depot proxy` to authenticate requests.
+
+### 2. Download a file
+
+```bash
+curl --fail --output app.tar.gz http://localhost:8080/raw/releases/v1.0.0/app.tar.gz
+```
+
+With `--fail`, a missing file makes `curl` exit with a non-zero status instead of saving the 404 error message to `app.tar.gz`.
+
+The `Content-Type` header is set from the file extension, with `application/octet-stream` as the fallback. Missing files receive a 404 response.
 
 ## Authentication
 

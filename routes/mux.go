@@ -17,6 +17,7 @@ import (
 	npmhandler "github.com/a-h/depot/npm/handlers"
 	pythondb "github.com/a-h/depot/python/db"
 	pythonhandler "github.com/a-h/depot/python/handlers"
+	rawhandler "github.com/a-h/depot/raw/handlers"
 	"github.com/a-h/depot/storage"
 	"github.com/a-h/depot/web"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
@@ -28,6 +29,7 @@ type HandlerConfig struct {
 	Nix    NixHandlerConfig
 	NPM    NPMHandlerConfig
 	Python PythonHandlerConfig
+	Raw    RawHandlerConfig
 }
 
 // PackageHandlerConfig holds the DB and storage for a package type.
@@ -54,6 +56,11 @@ type PythonHandlerConfig struct {
 	BaseURL string
 }
 
+// RawHandlerConfig holds the storage for raw files.
+type RawHandlerConfig struct {
+	Storage storage.Storage
+}
+
 func New(log *slog.Logger, cfg HandlerConfig, authConfig *auth.AuthConfig, metrics metrics.Metrics) (http.Handler, error) {
 	mux := http.NewServeMux()
 
@@ -74,6 +81,9 @@ func New(log *slog.Logger, cfg HandlerConfig, authConfig *auth.AuthConfig, metri
 
 	pythonh := pythonhandler.New(log, cfg.Python.DB, cfg.Python.Storage, cfg.Python.BaseURL, metrics)
 	mux.Handle("/python/", http.StripPrefix("/python", pythonh))
+
+	rawh := rawhandler.New(log, cfg.Raw.Storage, metrics)
+	mux.Handle("/raw/", http.StripPrefix("/raw", rawh))
 
 	authHandler := authmiddleware.New(log, authConfig, mux)
 	return logger.New(log, authHandler), nil

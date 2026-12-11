@@ -13,6 +13,7 @@ var navItems = []navItem{
 	{Title: "Python (PyPI)", Path: "/docs/python", File: "content/python.md"},
 	{Title: "Nix Binary Cache", Path: "/docs/nix", File: "content/nix.md"},
 	{Title: "NPM", Path: "/docs/npm", File: "content/npm.md"},
+	{Title: "Raw Files", Path: "/docs/raw", File: "content/raw.md"},
 	{Title: "Authentication", Path: "/docs/auth", File: "content/auth.md"},
 	{Title: "Pushing Packages", Path: "/docs/push", File: "content/push.md"},
 }

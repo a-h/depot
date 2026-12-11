@@ -14,6 +14,7 @@ import (
 	"github.com/a-h/depot/metrics"
 	"github.com/a-h/depot/nix/db"
 	"github.com/a-h/depot/store"
+	"github.com/google/go-cmp/cmp"
 )
 
 //go:embed testdata/16hvpw4b3r05girazh4rnwbw0jgjkb4l.narinfo
@@ -60,6 +61,21 @@ func TestHandler(t *testing.T) {
 		}
 		if w.Body.String() != libGCCNarInfo {
 			t.Fatalf("expected body not found, got:\n%s", w.Body.String())
+		}
+	})
+	t.Run("Put ignores unknown narinfo keys", func(t *testing.T) {
+		r := httptest.NewRequestWithContext(ctx, http.MethodPut, "/16hvpw4b3r05girazh4rnwbw0jgjkb4l.narinfo", strings.NewReader(libGCCNarInfo+"Provenance: {\"type\":\"copied\"}\n"))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("expected status code %d, got %d with logs:\n%s\nbody:\n%s", http.StatusCreated, w.Code, handlerLog.String(), w.Body.String())
+		}
+
+		r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/16hvpw4b3r05girazh4rnwbw0jgjkb4l.narinfo", nil)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if diff := cmp.Diff(libGCCNarInfo, w.Body.String()); diff != "" {
+			t.Errorf("unexpected narinfo (-expected +actual):\n%s", diff)
 		}
 	})
 }

@@ -456,8 +456,12 @@ func TestDepotIntegration(t *testing.T) {
 	})
 
 	t.Run("packages can be copied from depot to local store", func(t *testing.T) {
-		// Create a temporary local store directory.
-		tempStore := t.TempDir()
+		// Nix rejects store paths with symlinks in their parent directories, and macOS temporary
+		// directories are under the /var and /tmp symlinks.
+		tempStore, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatalf("failed to resolve the temp store path: %v", err)
+		}
 
 		// Test copying from the depot to a local store.
 		t.Log("Copying package from depot to local store...")

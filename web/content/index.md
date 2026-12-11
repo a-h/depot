@@ -1,6 +1,6 @@
 # Depot
 
-Depot is a self-hosted package registry for Go modules, Python packages, Nix binary caches, and NPM packages. It is designed for air-gapped environments and private networks where you need reliable, fast access to dependencies without relying on public registries.
+Depot is a self-hosted package registry for Go modules, Python packages, Nix binary caches, NPM packages, and raw files. It is designed for air-gapped environments and private networks where you need reliable, fast access to dependencies without relying on public registries.
 
 ## Supported package types
 
@@ -10,6 +10,7 @@ Depot is a self-hosted package registry for Go modules, Python packages, Nix bin
 | Python (PyPI) | `{{.BaseURL}}/python/` | [Python (PyPI)](/docs/python) |
 | Nix binary cache | `{{.BaseURL}}/nix` | [Nix Binary Cache](/docs/nix) |
 | NPM | `{{.BaseURL}}/npm` | [NPM](/docs/npm) |
+| Raw files | `{{.BaseURL}}/raw` | [Raw Files](/docs/raw) |
 
 ## Authentication
 

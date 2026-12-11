@@ -1,6 +1,6 @@
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     gitignore = {
       url = "github:hercules-ci/gitignore.nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -10,7 +10,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     templ = {
-      url = "github:a-h/templ/v0.3.1020";
+      url = "github:a-h/templ/v0.3.1118";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     xc = {
@@ -19,7 +19,15 @@
     };
   };
 
-  outputs = { self, nixpkgs, gitignore, templ, version, xc, }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      gitignore,
+      templ,
+      version,
+      xc,
+    }:
     let
       allSystems = [
         "x86_64-linux" # 64-bit Intel/AMD Linux
@@ -28,49 +36,66 @@
         "aarch64-darwin" # 64-bit ARM macOS
       ];
 
-      forAllSystems = f: nixpkgs.lib.genAttrs allSystems (system: f {
-        system = system;
-        pkgs = import nixpkgs {
-          inherit system;
-          overlays = [
-            (final: prev: {
-              xc = xc.outputs.packages.${system}.xc;
-              version = version.outputs.packages.${system}.default;
-              templ = templ.outputs.packages.${system}.templ;
-              python3WithPip = prev.python3.withPackages (ps: [
-                ps.pip
-              ]);
-            })
-          ];
-        };
-      });
+      forAllSystems =
+        f:
+        nixpkgs.lib.genAttrs allSystems (
+          system:
+          f {
+            system = system;
+            pkgs = import nixpkgs {
+              inherit system;
+              overlays = [
+                (final: prev: {
+                  xc = xc.outputs.packages.${system}.xc;
+                  version = version.outputs.packages.${system}.default;
+                  templ = templ.outputs.packages.${system}.templ;
+                  python3WithPip = prev.python3.withPackages (ps: [
+                    ps.pip
+                  ]);
+                })
+              ];
+            };
+          }
+        );
 
       v = builtins.readFile ./.version;
 
       # Build app.
-      app = { name, pkgs, system, }: pkgs.buildGoModule {
-        pname = name;
-        version = v;
-        src = gitignore.lib.gitignoreSource ./.;
-        vendorHash = "sha256-5zOv8yiUPN47QJzhHw56+hHM7dQj0u0C02xfT5lrKGQ=";
-        subPackages = [ "cmd/${name}" ];
-        ldflags = [
-          "-s"
-          "-w"
-        ];
-        # Skip tests, we run those as part of CI.
-        doCheck = false;
-      };
+      app =
+        {
+          name,
+          pkgs,
+          system,
+        }:
+        pkgs.buildGoModule {
+          pname = name;
+          version = v;
+          src = gitignore.lib.gitignoreSource ./.;
+          vendorHash = "sha256-iN0RqQ/wgfKHdX3TQTna+9jDWZQC8AogFx52RfHlV0E=";
+          subPackages = [ "cmd/${name}" ];
+          ldflags = [
+            "-s"
+            "-w"
+          ];
+          # Skip tests, we run those as part of CI.
+          doCheck = false;
+        };
 
       # Build Docker containers.
-      dockerUser = pkgs:
+      dockerUser =
+        pkgs:
         pkgs.runCommand "user" { } ''
           mkdir -p $out/etc
           echo "user:x:1000:1000:user:/home/user:/bin/false" > $out/etc/passwd
           echo "user:x:1000:" > $out/etc/group
           echo "user:!:1::::::" > $out/etc/shadow
         '';
-      dockerImage = { name, pkgs, system, }:
+      dockerImage =
+        {
+          name,
+          pkgs,
+          system,
+        }:
         pkgs.dockerTools.buildLayeredImage {
           name = "ghcr.io/a-h/depot";
           tag = "latest";
@@ -86,7 +111,10 @@
           # The config attribute maps to Docker's container config JSON:
           # https://docs.docker.com/engine/api/v1.41/#operation/ImageBuild
           config = {
-            Cmd = [ "depot" "serve" ];
+            Cmd = [
+              "depot"
+              "serve"
+            ];
             Env = [ "DEPOT_STORE=/depot-store" ];
             User = "user:user";
             ExposedPorts = {
@@ -118,19 +146,37 @@
       # `nix build .#docker-image` builds the Docker container.
       # You will need a Linux system to build the Docker container.
       # e.g. nix build .#packages.x86_64-linux.docker-image
-      packages = forAllSystems ({ system, pkgs }: rec {
-        default = app { name = name; pkgs = pkgs; system = system; };
-        depot = default;
-      }
-      // (if pkgs.stdenv.isLinux then {
-        docker-image = dockerImage { name = name; pkgs = pkgs; system = system; };
-      } else { }));
+      packages = forAllSystems (
+        { system, pkgs }:
+        rec {
+          default = app {
+            name = name;
+            pkgs = pkgs;
+            system = system;
+          };
+          depot = default;
+        }
+        // (
+          if pkgs.stdenv.isLinux then
+            {
+              docker-image = dockerImage {
+                name = name;
+                pkgs = pkgs;
+                system = system;
+              };
+            }
+          else
+            { }
+        )
+      );
 
       # `nix develop` provides a shell containing required tools.
-      devShells = forAllSystems ({ system, pkgs }: {
-        default = pkgs.mkShell {
-          buildInputs = (devTools pkgs);
-        };
-      });
+      devShells = forAllSystems (
+        { system, pkgs }: {
+          default = pkgs.mkShell {
+            buildInputs = (devTools pkgs);
+          };
+        }
+      );
     };
 }

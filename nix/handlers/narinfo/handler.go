@@ -70,7 +70,7 @@ func (h Handler) Get(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) Put(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
-	ni, err := narinfo.Parse(r.Body)
+	ni, err := narinfo.Parse(NewNARKeyFilter(r.Body))
 	if err != nil {
 		h.log.Error("failed to parse narinfo", slog.String("path", r.URL.Path), slog.Any("error", err))
 		http.Error(w, "bad request", http.StatusBadRequest)

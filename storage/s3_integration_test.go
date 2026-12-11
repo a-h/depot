@@ -304,6 +304,7 @@ func startSeaweedFS(ctx context.Context, t *testing.T, accessKeyID, secretAccess
 		}
 	}()
 	cmd := weedCmd(weedCtx, "server",
+		"-ip=127.0.0.1",
 		"-dir="+dataDir,
 		fmt.Sprintf("-master.port=%d", masterPort),
 		fmt.Sprintf("-volume.port=%d", volumePort),

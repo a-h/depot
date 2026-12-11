@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/a-h/depot/accesslog"
@@ -209,7 +210,8 @@ func (cmd *ServeCmd) Run(globals *globals.Globals) error {
 	nixStorage, nixStorageShutdown, nixStorageErr := cmd.createStorage(sctx, log, "nix", al, metrics)
 	npmStorage, npmStorageShutdown, npmStorageErr := cmd.createStorage(sctx, log, "npm", al, metrics)
 	pythonStorage, pythonStorageShutdown, pythonStorageErr := cmd.createStorage(sctx, log, "python", al, metrics)
-	if err = errors.Join(goStorageErr, nixStorageErr, npmStorageErr, pythonStorageErr); err != nil {
+	rawStorage, rawStorageShutdown, rawStorageErr := cmd.createStorage(sctx, log, "raw", al, metrics)
+	if err = errors.Join(goStorageErr, nixStorageErr, npmStorageErr, pythonStorageErr, rawStorageErr); err != nil {
 		return err
 	}
 
@@ -232,6 +234,9 @@ func (cmd *ServeCmd) Run(globals *globals.Globals) error {
 			PackageHandlerConfig: routes.PackageHandlerConfig[*pythondb.DB]{DB: pythondb.New(store), Storage: pythonStorage},
 			BaseURL:              pythonBaseURL,
 		},
+		Raw: routes.RawHandlerConfig{
+			Storage: rawStorage,
+		},
 	}
 	handler, err := routes.New(log, cfg, authConfig, metrics)
 	if err != nil {
@@ -244,14 +249,19 @@ func (cmd *ServeCmd) Run(globals *globals.Globals) error {
 	log.Info("starting server", slog.String("addr", cmd.ListenAddr), slog.String("metricsAddr", cmd.MetricsListenAddr), slog.String("storePath", cmd.StorePath))
 	err = s.ListenAndServe()
 	log.Debug("server exited", slog.String("error", err.Error()))
-	log.Debug("waiting 30s for go storage to finish processing events")
-	goStorageShutdown(30 * time.Second)
-	log.Debug("waiting 30s for nix storage to finish processing events")
-	nixStorageShutdown(30 * time.Second)
-	log.Debug("waiting 30s for npm storage to finish processing events")
-	npmStorageShutdown(30 * time.Second)
-	log.Debug("waiting 30s for python storage to finish processing events")
-	pythonStorageShutdown(30 * time.Second)
+	log.Debug("waiting 30s for storage to finish processing events")
+	storageShutdowns := []func(timeout time.Duration) error{goStorageShutdown, nixStorageShutdown, npmStorageShutdown, pythonStorageShutdown, rawStorageShutdown}
+	shutdownErrs := make([]error, len(storageShutdowns))
+	var wg sync.WaitGroup
+	for i, shutdown := range storageShutdowns {
+		wg.Go(func() {
+			shutdownErrs[i] = shutdown(30 * time.Second)
+		})
+	}
+	wg.Wait()
+	if shutdownErr := errors.Join(shutdownErrs...); shutdownErr != nil {
+		log.Error("failed to shut down storage", slog.Any("error", shutdownErr))
+	}
 	log.Info("server shutdown complete")
 	return err
 }
@@ -309,7 +319,7 @@ func main() {
 
 	ctx := kong.Parse(&cli,
 		kong.Name("depot"),
-		kong.Description("Serve Go, Nix, NPM, and Python packages"),
+		kong.Description("Serve Go, Nix, NPM, and Python packages, and raw files"),
 		kong.UsageOnError(),
 		kong.ConfigureHelp(kong.HelpOptions{
 			Compact: true,
