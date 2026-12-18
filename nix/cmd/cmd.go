@@ -31,7 +31,11 @@ func (cmd *NixPushCmd) Run(globals *globals.Globals) error {
 	ctx, stop := globals.NewContext()
 	defer stop()
 
-	pusher := push.New(log, cmd.Target, globals.NewRoundTripper(), cmd.Identity)
+	rt, err := globals.NewRoundTripper()
+	if err != nil {
+		return err
+	}
+	pusher := push.New(log, cmd.Target, rt, cmd.Identity)
 
 	if cmd.Stdin {
 		return pusher.PushFromStdin(ctx)

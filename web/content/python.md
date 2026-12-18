@@ -59,6 +59,6 @@ pip install --extra-index-url {{.BaseURL}}/python/ requests
 
 ## Endpoint
 
-```
+```text
 {{.BaseURL}}/python/
 ```

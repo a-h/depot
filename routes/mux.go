@@ -64,12 +64,6 @@ type RawHandlerConfig struct {
 func New(log *slog.Logger, cfg HandlerConfig, authConfig *auth.AuthConfig, metrics metrics.Metrics) (http.Handler, error) {
 	mux := http.NewServeMux()
 
-	webh, err := web.New(log)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create web handler: %w", err)
-	}
-	mux.Handle("/", webh)
-
 	goh := gomodhandler.New(log, cfg.GoMod.DB, cfg.GoMod.Storage, metrics)
 	mux.Handle("/go/", http.StripPrefix("/go", goh))
 
@@ -86,5 +80,15 @@ func New(log *slog.Logger, cfg HandlerConfig, authConfig *auth.AuthConfig, metri
 	mux.Handle("/raw/", http.StripPrefix("/raw", rawh))
 
 	authHandler := authmiddleware.New(log, authConfig, mux)
-	return logger.New(log, authHandler), nil
+
+	root := http.NewServeMux()
+	webh, err := web.New(log)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create web handler: %w", err)
+	}
+	root.Handle("/", webh)
+	for _, prefix := range []string{"/go/", "/nix/", "/npm/", "/python/", "/raw/"} {
+		root.Handle(prefix, authHandler)
+	}
+	return logger.New(log, root), nil
 }

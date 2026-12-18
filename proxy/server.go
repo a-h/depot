@@ -9,6 +9,7 @@ import (
 	"net/url"
 
 	"github.com/a-h/depot/auth"
+	"github.com/a-h/depot/web"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -46,6 +47,8 @@ func NewServer(log *slog.Logger, targetURL string, transport http.RoundTripper, 
 
 	// Customize the proxy to add authentication headers.
 	proxy.Director = func(req *http.Request) {
+		req.Header.Set(web.BaseURLHeader, "http://"+req.Host)
+
 		// Standard reverse proxy setup.
 		req.URL.Scheme = target.Scheme
 		req.URL.Host = target.Host

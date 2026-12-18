@@ -42,7 +42,7 @@ func (cmd *Save) Run(globals *globals.Globals) error {
 type Push struct {
 	Target string `arg:"" help:"Target depot URL to push to."`
 	Dir    string `help:"Directory containing saved Go modules." default:".depot-storage/go" env:"DEPOT_GO_DIR"`
-	Token  string `help:"JWT authentication token." env:"DEPOT_AUTH_TOKEN"`
+	Token  string `help:"JWT authentication token." env:"DEPOT_TOKEN"`
 }
 
 // Run executes the push command.
@@ -59,7 +59,11 @@ func (cmd *Push) Run(globals *globals.Globals) error {
 
 	ctx, stop := globals.NewContext()
 	defer stop()
-	pusher := gopush.New(log, cmd.Target, globals.NewHTTPClient())
+	client, err := globals.NewHTTPClient()
+	if err != nil {
+		return err
+	}
+	pusher := gopush.New(log, cmd.Target, client)
 	if cmd.Token != "" {
 		pusher.SetAuthToken(cmd.Token)
 	}

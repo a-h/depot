@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -115,6 +116,8 @@ type ServeCmd struct {
 	DatabaseType      string  `help:"Choice of database (sqlite, rqlite or postgres)" default:"sqlite" enum:"sqlite,rqlite,postgres" env:"DEPOT_DATABASE_TYPE"`
 	DatabaseURL       string  `help:"Database connection URL" default:"" env:"DEPOT_DATABASE_URL"`
 	ListenAddr        string  `help:"Address to listen on" default:":8080" env:"DEPOT_LISTEN_ADDR"`
+	TLSCert           string  `help:"Path to a PEM TLS certificate file, which enables HTTPS (requires --tls-key)" env:"DEPOT_TLS_CERT"`
+	TLSKey            string  `help:"Path to a PEM TLS private key file (requires --tls-cert)" env:"DEPOT_TLS_KEY"`
 	MetricsListenAddr string  `help:"Address for metrics endpoint" default:":9090" env:"DEPOT_METRICS_LISTEN_ADDR"`
 	StorePath         string  `help:"Path to file store" default:"" env:"DEPOT_STORE_PATH"`
 	BaseURL           string  `help:"Public base URL of this depot instance (e.g. https://depot.example.com)" env:"DEPOT_BASE_URL"`
@@ -130,6 +133,18 @@ func (cmd *ServeCmd) Run(globals *globals.Globals) error {
 		opts.Level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, opts))
+
+	if (cmd.TLSCert == "") != (cmd.TLSKey == "") {
+		return fmt.Errorf("--tls-cert and --tls-key must be set together")
+	}
+	var tlsConfig *tls.Config
+	if cmd.TLSCert != "" {
+		cert, err := tls.LoadX509KeyPair(cmd.TLSCert, cmd.TLSKey)
+		if err != nil {
+			return fmt.Errorf("failed to load TLS certificate: %w", err)
+		}
+		tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}}
+	}
 
 	switch cmd.StorageType {
 	case "s3":
@@ -243,11 +258,16 @@ func (cmd *ServeCmd) Run(globals *globals.Globals) error {
 		return fmt.Errorf("failed to create HTTP handler: %w", err)
 	}
 	s := http.Server{
-		Addr:    cmd.ListenAddr,
-		Handler: handler,
+		Addr:      cmd.ListenAddr,
+		Handler:   handler,
+		TLSConfig: tlsConfig,
 	}
-	log.Info("starting server", slog.String("addr", cmd.ListenAddr), slog.String("metricsAddr", cmd.MetricsListenAddr), slog.String("storePath", cmd.StorePath))
-	err = s.ListenAndServe()
+	log.Info("starting server", slog.String("addr", cmd.ListenAddr), slog.String("metricsAddr", cmd.MetricsListenAddr), slog.String("storePath", cmd.StorePath), slog.Bool("tls", tlsConfig != nil))
+	if tlsConfig != nil {
+		err = s.ListenAndServeTLS("", "")
+	} else {
+		err = s.ListenAndServe()
+	}
 	log.Debug("server exited", slog.String("error", err.Error()))
 	log.Debug("waiting 30s for storage to finish processing events")
 	storageShutdowns := []func(timeout time.Duration) error{goStorageShutdown, nixStorageShutdown, npmStorageShutdown, pythonStorageShutdown, rawStorageShutdown}
@@ -309,7 +329,11 @@ func (cmd *ProxyCmd) Run(globals *globals.Globals) error {
 	ctx, stop := globals.NewContext()
 	defer stop()
 
-	return push.RunProxy(ctx, log, cmd.Target, cmd.Port, globals.NewRoundTripper(), cmd.Identity)
+	rt, err := globals.NewRoundTripper()
+	if err != nil {
+		return err
+	}
+	return push.RunProxy(ctx, log, cmd.Target, cmd.Port, rt, cmd.Identity)
 }
 
 func main() {

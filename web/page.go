@@ -15,5 +15,6 @@ var navItems = []navItem{
 	{Title: "NPM", Path: "/docs/npm", File: "content/npm.md"},
 	{Title: "Raw Files", Path: "/docs/raw", File: "content/raw.md"},
 	{Title: "Authentication", Path: "/docs/auth", File: "content/auth.md"},
+	{Title: "TLS", Path: "/docs/tls", File: "content/tls.md"},
 	{Title: "Pushing Packages", Path: "/docs/push", File: "content/push.md"},
 }

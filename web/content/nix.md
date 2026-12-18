@@ -8,13 +8,13 @@ Use `depot nix push` to push store paths to your depot server:
 
 ```bash
 # Push by flake reference.
-depot nix push {{.BaseURL}} --flake-refs nixpkgs#hello nixpkgs#jq
+depot nix push {{.BaseURL}}/nix --flake-refs nixpkgs#hello nixpkgs#jq
 
 # Push specific store paths.
-depot nix push {{.BaseURL}} --store-paths /nix/store/abc123...
+depot nix push {{.BaseURL}}/nix --store-paths /nix/store/abc123...
 
 # Push from stdin.
-echo "/nix/store/abc123..." | depot nix push {{.BaseURL}} --stdin
+echo "/nix/store/abc123..." | depot nix push {{.BaseURL}}/nix --stdin
 ```
 
 You can also push using `nix copy` directly:
@@ -61,7 +61,7 @@ nix build \
 
 ## Endpoints
 
-```
+```text
 {{.BaseURL}}/nix                 substituter root
 {{.BaseURL}}/nix/nix-cache-info  cache info and public key name
 ```

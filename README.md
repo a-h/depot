@@ -50,17 +50,17 @@ echo "trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQF
 sudo sh -c 'echo "trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= local-depot-1:public-key-base64..." >> /etc/nix/nix.conf'
 
 # Option 3: Use flags when running nix commands
-nix build --option trusted-public-keys "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= local-depot-1:public-key-base64..." --option substituters "http://localhost:8080 https://cache.nixos.org" nixpkgs#sl
+nix build --option trusted-public-keys "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= local-depot-1:public-key-base64..." --option substituters "http://localhost:8080/nix https://cache.nixos.org" nixpkgs#sl
 ```
 
 Add your depot as a substituter:
 
 ```bash
 # Add to nix.conf (depot first, then official cache as fallback)
-echo "substituters = http://localhost:8080 https://cache.nixos.org" >> ~/.config/nix/nix.conf
+echo "substituters = http://localhost:8080/nix https://cache.nixos.org" >> ~/.config/nix/nix.conf
 
 # Or use the --option flag
-nix build --option substituters "http://localhost:8080 https://cache.nixos.org" nixpkgs#sl
+nix build --option substituters "http://localhost:8080/nix https://cache.nixos.org" nixpkgs#sl
 ```
 
 Note: The order matters - Nix checks substituters sequentially. List your depot first for faster lookups, with the official cache as a fallback.
@@ -85,19 +85,19 @@ depot serve --auth-file auth.keys --private-key signing.key --verbose
 
 ```bash
 # Push a flake reference
-depot push https://my-cache.example.com --flake-refs github:NixOS/nixpkgs#sl
+depot nix push https://my-cache.example.com/nix --flake-refs github:NixOS/nixpkgs#sl
 
 # Push store paths
-depot push https://my-cache.example.com --store-paths /nix/store/abc123...
+depot nix push https://my-cache.example.com/nix --store-paths /nix/store/abc123...
 
 # Push from stdin
-echo "/nix/store/abc123..." | depot push https://my-cache.example.com --stdin
+echo "/nix/store/abc123..." | depot nix push https://my-cache.example.com/nix --stdin
 ```
 
 Or push using `nix copy` - see `push-without-tools` for complete push examples.
 
 ```bash
-nix copy --to https://my-cache.example.com nixpkgs#sl
+nix copy --to https://my-cache.example.com/nix nixpkgs#sl
 ```
 
 ## Go usage
@@ -292,7 +292,7 @@ By default, the `proxy` and `nix push` commands use the first supported key they
 
 ```bash
 depot proxy https://my-cache.example.com -i ~/.ssh/id_ed25519
-depot nix push https://my-cache.example.com -i ~/.ssh/id_ed25519 --flake-refs github:NixOS/nixpkgs#sl
+depot nix push https://my-cache.example.com/nix -i ~/.ssh/id_ed25519 --flake-refs github:NixOS/nixpkgs#sl
 ```
 
 If the private key file cannot be read, because it is encrypted or is held in an agent, the matching public key (`~/.ssh/id_ed25519.pub`) is used to select the key from the agent.
@@ -302,6 +302,7 @@ If the private key file cannot be read, because it is encrypted or is held in an
 - If **any** key has read-only (`r`) permission, **all** access requires authentication
 - If **only** write (`w`) keys are configured, only uploads require authentication
 - If **no** auth file is provided, no authentication is required
+- The documentation pages never require authentication
 
 ### Using the Proxy
 
@@ -315,8 +316,21 @@ depot proxy https://my-cache.example.com
 depot proxy https://my-cache.example.com --port 0
 
 # Then use nix commands through the proxy
-nix copy --to http://localhost:43407 nixpkgs#sl
+nix copy --to http://localhost:43407/nix nixpkgs#sl
 ```
+
+### Creating a Key
+
+Create a key with `ssh-keygen`, then send the public key to the depot operator to add to the auth file:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/depot -C "$(whoami)@$(hostname)"
+cat ~/.ssh/depot.pub
+```
+
+### Token Lifetime
+
+Tokens are valid for 24 hours. `depot proxy` creates one token when it starts and does not renew it, so requests through a proxy that has been running for more than 24 hours fail with `401 Invalid authorization token`. Restart the proxy at least once a day. `depot nix push` creates a new token each time it runs.
 
 ### Supported Upload Formats
 
@@ -328,6 +342,37 @@ The server supports uploading NAR files in multiple compression formats:
 - `.nar.bz2` - Bzip2-compressed NAR files
 
 The server automatically detects the compression format from the URL and decompresses the content before processing.
+
+## TLS
+
+### Serving HTTPS
+
+Pass a PEM certificate and private key to serve HTTPS. The flags can also be set with `DEPOT_TLS_CERT` and `DEPOT_TLS_KEY`:
+
+```bash
+depot serve --tls-cert depot.crt --tls-key depot.key
+```
+
+The server reads the certificate at startup, so restart it after renewing the certificate.
+
+To create a self-signed certificate:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -subj "/CN=depot.example.com" \
+  -addext "subjectAltName=DNS:depot.example.com" \
+  -keyout depot.key -out depot.crt
+```
+
+### Trusting a Private Certificate Authority
+
+Use `--ca-cert` (or `DEPOT_CA_CERT`) to trust a self-signed certificate, or one issued by a private certificate authority, in addition to the system roots. It applies to every CLI command that connects to a depot server:
+
+```bash
+depot --ca-cert depot.crt proxy https://depot.example.com
+```
+
+`--insecure-skip-verify` disables certificate verification entirely. Prefer `--ca-cert`.
 
 ## S3 Storage Configuration
 
@@ -440,7 +485,7 @@ docker run --rm -v ${HOME}/depot-store:/depot-store -p 8080:8080 ghcr.io/a-h/dep
 Push a store path to the binary cache. If authentication is enabled, use the `proxy` command to proxy with authentication.
 
 ```bash
-nix copy --to http://localhost:8080 `nix eval github:NixOS/nixpkgs/8cd5ce828d5d1d16feff37340171a98fc3bf6526#sl --raw` --refresh
+nix copy --to http://localhost:8080/nix `nix eval github:NixOS/nixpkgs/8cd5ce828d5d1d16feff37340171a98fc3bf6526#sl --raw` --refresh
 ```
 
 ### push-sample-packages
@@ -463,8 +508,8 @@ go run ./cmd/depot python save "requests>=2.0.0" "flask==2.3.0"
 go run ./cmd/depot python push $DEPOT_URL
 
 # Push Nix packages.
-go run ./cmd/depot nix push $DEPOT_URL --flake-refs nixpkgs#hello
-go run ./cmd/depot nix push $DEPOT_URL --flake-refs nixpkgs#jq
+go run ./cmd/depot nix push $DEPOT_URL/nix --flake-refs nixpkgs#hello
+go run ./cmd/depot nix push $DEPOT_URL/nix --flake-refs nixpkgs#jq
 ```
 
 ### download-sample-packages

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,8 @@ import (
 	"github.com/a-h/depot/auth"
 	authmiddleware "github.com/a-h/depot/middleware/auth"
 	"github.com/a-h/depot/proxy"
+	"github.com/a-h/depot/web"
+	"github.com/google/go-cmp/cmp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -185,5 +188,43 @@ func TestProxyReportsMissingIdentities(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if _, _, err := proxy.StartProxy(log, "http://127.0.0.1:1", http.DefaultTransport, filepath.Join(home, "missing")); err == nil {
 		t.Fatal("expected starting the proxy to fail, but it succeeded")
+	}
+}
+
+func TestProxySendsItsBaseURLToTheUpstream(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(home, "agent.sock"))
+	if _, err := writeKeyPair(home, "id_ed25519", "ed25519"); err != nil {
+		t.Fatalf("failed to write key pair: %v", err)
+	}
+
+	baseURLs := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		baseURLs <- r.Header.Get(web.BaseURLHeader)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	addr, cleanup, err := proxy.StartProxy(log, upstream.URL, http.DefaultTransport, filepath.Join(home, "id_ed25519"))
+	if err != nil {
+		t.Fatalf("failed to start proxy: %v", err)
+	}
+	defer cleanup()
+
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("failed to parse proxy address: %v", err)
+	}
+	proxyURL := "http://127.0.0.1:" + port
+	resp, err := http.Get(proxyURL + "/docs/auth")
+	if err != nil {
+		t.Fatalf("failed to send request: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if diff := cmp.Diff(proxyURL, <-baseURLs); diff != "" {
+		t.Error(diff)
 	}
 }

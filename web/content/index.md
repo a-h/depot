@@ -5,7 +5,7 @@ Depot is a self-hosted package registry for Go modules, Python packages, Nix bin
 ## Supported package types
 
 | Package type | Endpoint | Configuration guide |
-|---|---|---|
+| --- | --- | --- |
 | Go modules | `{{.BaseURL}}/go` | [Go Modules](/docs/go) |
 | Python (PyPI) | `{{.BaseURL}}/python/` | [Python (PyPI)](/docs/python) |
 | Nix binary cache | `{{.BaseURL}}/nix` | [Nix Binary Cache](/docs/nix) |
@@ -15,6 +15,10 @@ Depot is a self-hosted package registry for Go modules, Python packages, Nix bin
 ## Authentication
 
 By default the server requires no authentication. Read [Authentication](/docs/auth) to learn how to restrict access using SSH public keys.
+
+## TLS
+
+The server can serve HTTPS. Read [TLS](/docs/tls) to configure certificates, including self-signed certificates.
 
 ## Pushing packages
 

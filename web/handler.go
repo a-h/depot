@@ -5,6 +5,7 @@ import (
 	"embed"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -77,7 +78,20 @@ func (h *handler) servePage(w http.ResponseWriter, r *http.Request, item navItem
 	templ.Handler(docPage(item.Title, item.Path, buf.String())).ServeHTTP(w, r)
 }
 
+// BaseURLHeader is the request header that a proxy sets to the base URL that its
+// clients use, so that the documentation shows the proxy address. Reverse proxies
+// such as nginx overwrite X-Forwarded-Host, so depot uses its own header.
+const BaseURLHeader = "X-Depot-Base-URL"
+
 func getRequestBaseURL(r *http.Request) string {
+	u, err := url.Parse(r.Header.Get(BaseURLHeader))
+	if err != nil {
+		u = &url.URL{}
+	}
+	if (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" {
+		return u.Scheme + "://" + u.Host
+	}
+
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"

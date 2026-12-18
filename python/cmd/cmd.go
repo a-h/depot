@@ -48,7 +48,7 @@ func (cmd *Save) Run(globals *globals.Globals) error {
 type Push struct {
 	Target string `arg:"" help:"Target depot URL to push to"`
 	Dir    string `help:"Directory containing Python packages to push" default:".depot-storage/python" env:"DEPOT_PYTHON_DIR"`
-	Token  string `help:"JWT authentication token" env:"DEPOT_AUTH_TOKEN"`
+	Token  string `help:"JWT authentication token" env:"DEPOT_TOKEN"`
 }
 
 func (cmd *Push) Run(globals *globals.Globals) error {
@@ -60,7 +60,11 @@ func (cmd *Push) Run(globals *globals.Globals) error {
 
 	ctx, stop := globals.NewContext()
 	defer stop()
-	pusher := pythonpush.New(log, cmd.Target, globals.NewHTTPClient())
+	client, err := globals.NewHTTPClient()
+	if err != nil {
+		return err
+	}
+	pusher := pythonpush.New(log, cmd.Target, client)
 	if cmd.Token != "" {
 		pusher.SetAuthToken(cmd.Token)
 	}

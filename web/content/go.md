@@ -50,6 +50,6 @@ go env -w GONOSUMDB='*'
 
 ## Endpoint
 
-```
+```text
 {{.BaseURL}}/go
 ```

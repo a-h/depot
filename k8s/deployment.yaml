@@ -31,10 +31,8 @@ spec:
         env:
         - name: DEPOT_STORE_PATH
           value: /depot-store
-        - name: DEPOT_HOST
-          value: "0.0.0.0"
-        - name: DEPOT_PORT
-          value: "8080"
+        - name: DEPOT_LISTEN_ADDR
+          value: ":8080"
         - name: DEPOT_METRICS_LISTEN_ADDR
           value: ":9090"
         - name: DEPOT_AUTH_FILE

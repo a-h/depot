@@ -42,13 +42,13 @@ depot npm push {{.BaseURL}}
 
 ```bash
 # Push by flake reference (builds and pushes the closure).
-depot nix push {{.BaseURL}} --flake-refs nixpkgs#hello nixpkgs#jq
+depot nix push {{.BaseURL}}/nix --flake-refs nixpkgs#hello nixpkgs#jq
 
 # Push specific store paths.
-depot nix push {{.BaseURL}} --store-paths /nix/store/abc123...
+depot nix push {{.BaseURL}}/nix --store-paths /nix/store/abc123...
 
 # Push from stdin.
-nix-store --realise /nix/store/abc123.drv | depot nix push {{.BaseURL}} --stdin
+nix-store --realise /nix/store/abc123.drv | depot nix push {{.BaseURL}}/nix --stdin
 ```
 
 You can also push Nix store paths using `nix copy` without the `depot` CLI:
@@ -83,5 +83,9 @@ PROXY=http://localhost:43407
 depot go push $PROXY
 depot python push $PROXY
 depot npm push $PROXY
-depot nix push $PROXY --flake-refs nixpkgs#hello
+nix copy --to $PROXY/nix nixpkgs#hello
 ```
+
+Tokens issued by the proxy are valid for 24 hours, so restart the proxy at least once a day. See [Authentication](/docs/auth).
+
+If the server uses a self-signed certificate, pass it with `--ca-cert`, for example `depot --ca-cert depot.crt proxy {{.BaseURL}}`. See [TLS](/docs/tls).

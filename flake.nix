@@ -82,14 +82,6 @@
         };
 
       # Build Docker containers.
-      dockerUser =
-        pkgs:
-        pkgs.runCommand "user" { } ''
-          mkdir -p $out/etc
-          echo "user:x:1000:1000:user:/home/user:/bin/false" > $out/etc/passwd
-          echo "user:x:1000:" > $out/etc/group
-          echo "user:!:1::::::" > $out/etc/shadow
-        '';
       dockerImage =
         {
           name,
@@ -105,9 +97,17 @@
             pkgs.cacert
             pkgs.dockerTools.caCertificates
             pkgs.sqlite
-            (dockerUser pkgs)
             (app { inherit name pkgs system; })
           ];
+          # Write the user files as regular files, because Docker does not follow
+          # symlinks into the Nix store when it resolves the user for `docker exec`.
+          fakeRootCommands = ''
+            mkdir -p etc depot-store
+            echo "user:x:1000:1000:user:/home/user:/bin/false" > etc/passwd
+            echo "user:x:1000:" > etc/group
+            echo "user:!:1::::::" > etc/shadow
+            chown 1000:1000 depot-store
+          '';
           # The config attribute maps to Docker's container config JSON:
           # https://docs.docker.com/engine/api/v1.41/#operation/ImageBuild
           config = {
@@ -115,7 +115,7 @@
               "depot"
               "serve"
             ];
-            Env = [ "DEPOT_STORE=/depot-store" ];
+            Env = [ "DEPOT_STORE_PATH=/depot-store" ];
             User = "user:user";
             ExposedPorts = {
               "8080/tcp" = { };

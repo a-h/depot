@@ -51,7 +51,7 @@ depot python push --dir ./my-storage https://depot.example.com
 The Python package storage can be configured via environment variables:
 
 - `DEPOT_PYTHON_DIR` - Directory for local package storage (default: `.depot-storage/python`)
-- `DEPOT_AUTH_TOKEN` - JWT authentication token for push operations
+- `DEPOT_TOKEN` - JWT authentication token for push operations
 
 ## Usage with pip
 
@@ -76,11 +76,12 @@ index-url = http://localhost:8080/python/simple/
 
 Package metadata is stored with the following key structure:
 
-```
+```text
 /python/{normalized-package-name}/{version}
 ```
 
 Package names are normalized according to PEP 503:
+
 - Converted to lowercase
 - Hyphens, underscores, and dots are treated as equivalent
 
@@ -88,11 +89,11 @@ Package names are normalized according to PEP 503:
 
 Package files are stored in the following structure:
 
-```
+```text
 files/{package-name}/{filename}
 ```
 
 For example:
+
 - `files/requests/requests-2.28.0-py3-none-any.whl`
 - `files/requests/requests-2.28.0.tar.gz`
-

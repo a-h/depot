@@ -51,6 +51,6 @@ pnpm config set registry {{.BaseURL}}/npm
 
 ## Endpoint
 
-```
+```text
 {{.BaseURL}}/npm
 ```
