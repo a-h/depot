@@ -40,7 +40,7 @@ func (cmd *Save) Run(globals *globals.Globals) error {
 
 // Push uploads saved Go modules to a remote depot.
 type Push struct {
-	Target string `arg:"" help:"Target depot URL to push to."`
+	Target string `arg:"" help:"Target depot URL to push to." env:"DEPOT_SERVER"`
 	Dir    string `help:"Directory containing saved Go modules." default:".depot-storage/go" env:"DEPOT_GO_DIR"`
 	Token  string `help:"JWT authentication token." env:"DEPOT_TOKEN"`
 }

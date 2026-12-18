@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"strings"
 	"time"
@@ -15,6 +16,16 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/ssh"
 )
+
+// TokenLifetime is how long a token is valid for. The server rejects tokens that expire later than
+// this from the time they are verified.
+const TokenLifetime = 24 * time.Hour
+
+// ErrTokenExpired is returned by VerifyJWT when the token has expired.
+var ErrTokenExpired = jwt.ErrTokenExpired
+
+// maxClockSkew allows for a client clock that is ahead of the server clock.
+const maxClockSkew = time.Minute
 
 // JWTClaims represents the claims in our JWT tokens.
 type JWTClaims struct {
@@ -35,7 +46,7 @@ func CreateJWT(signer ssh.Signer) (string, error) {
 		KeyFingerprint: ssh.FingerprintSHA256(publicKey),
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(TokenLifetime)),
 		},
 	}
 
@@ -157,7 +168,7 @@ func VerifyJWT(tokenString string, authConfig *AuthConfig) (string, error) {
 		}
 
 		return nil, fmt.Errorf("key not found in authorized keys")
-	})
+	}, jwt.WithExpirationRequired())
 	if err != nil {
 		return "", fmt.Errorf("failed to verify JWT: %w", err)
 	}
@@ -168,6 +179,9 @@ func VerifyJWT(tokenString string, authConfig *AuthConfig) (string, error) {
 	claims, ok := token.Claims.(*JWTClaims)
 	if !ok {
 		return "", fmt.Errorf("invalid claims type")
+	}
+	if claims.ExpiresAt.After(time.Now().Add(TokenLifetime + maxClockSkew)) {
+		return "", fmt.Errorf("token expires more than %v from now", TokenLifetime)
 	}
 
 	return claims.KeyFingerprint, nil
@@ -208,4 +222,58 @@ func extractCryptoPublicKey(sshKey ssh.PublicKey) (crypto.PublicKey, error) {
 func IsSupportedKeyType(publicKey ssh.PublicKey) bool {
 	_, _, err := signingMethod(publicKey)
 	return err == nil
+}
+
+// CreateJWTFromSSHKeys creates a JWT token signed by the SSH key at identity. If identity is empty, it
+// uses the first supported key it finds, preferring agent keys over key files.
+func CreateJWTFromSSHKeys(log *slog.Logger, identity string) (string, error) {
+	if identity != "" {
+		signer, err := LoadIdentity(log, identity)
+		if err != nil {
+			return "", err
+		}
+		if !IsSupportedKeyType(signer.PublicKey()) {
+			return "", fmt.Errorf("identity %s uses unsupported key type %s", identity, signer.PublicKey().Type())
+		}
+		log.Info("using SSH key for authentication", slog.String("fingerprint", ssh.FingerprintSHA256(signer.PublicKey())), slog.String("identity", identity))
+		return CreateJWT(signer)
+	}
+
+	keys, err := DiscoverSSHKeys(log)
+	if err != nil {
+		return "", fmt.Errorf("failed to discover SSH keys: %w", err)
+	}
+
+	if len(keys) == 0 {
+		return "", fmt.Errorf("no SSH keys found")
+	}
+
+	log.Debug("searching key files", slog.Any("keys", keys))
+
+	// Try to find a key that can be used for signing.
+	for _, keyInfo := range keys {
+		if keyInfo.Signer == nil {
+			log.Debug("skipping key without signer", slog.String("fingerprint", keyInfo.Fingerprint))
+			continue
+		}
+
+		// Check if this is a supported key type for JWT signing.
+		pubKey := keyInfo.Signer.PublicKey()
+		if !IsSupportedKeyType(pubKey) {
+			log.Debug("skipping unsupported key type", slog.String("type", pubKey.Type()), slog.String("fingerprint", keyInfo.Fingerprint))
+			continue
+		}
+
+		// Create JWT token.
+		token, err := CreateJWT(keyInfo.Signer)
+		if err != nil {
+			log.Debug("failed to create JWT", slog.String("error", err.Error()), slog.String("fingerprint", keyInfo.Fingerprint))
+			continue
+		}
+
+		log.Info("using SSH key for authentication", slog.String("fingerprint", keyInfo.Fingerprint), slog.String("source", keyInfo.Source))
+		return token, nil
+	}
+
+	return "", fmt.Errorf("no usable SSH keys found for JWT signing")
 }

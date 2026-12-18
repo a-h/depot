@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -8,6 +9,10 @@ import (
 	"github.com/a-h/depot/auth"
 	"golang.org/x/crypto/ssh"
 )
+
+// basicChallenge is sent with 401 responses, because some clients only send netrc credentials after
+// receiving a challenge.
+const basicChallenge = `Basic realm="depot"`
 
 type Middleware struct {
 	log        *slog.Logger
@@ -49,20 +54,28 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			operation = "write"
 		}
 		m.log.Warn("request without authorization header", slog.String("operation", operation), slog.String("method", r.Method), slog.String("path", r.URL.Path))
+		w.Header().Set("WWW-Authenticate", basicChallenge)
 		http.Error(w, "Authorization required", http.StatusUnauthorized)
 		return
 	}
 
-	// Extract JWT token from Bearer header.
-	token := authHeader
-	if strings.HasPrefix(token, "Bearer ") {
-		token = strings.TrimPrefix(token, "Bearer ")
+	// Basic auth carries the token as the password, so that clients can read it from a netrc file.
+	token := strings.TrimPrefix(authHeader, "Bearer ")
+	if _, password, ok := r.BasicAuth(); ok {
+		token = password
 	}
 
 	// Verify JWT token.
 	keyFingerprint, err := auth.VerifyJWT(token, m.authConfig)
+	if errors.Is(err, auth.ErrTokenExpired) {
+		m.log.Info("expired JWT token", slog.String("method", r.Method), slog.String("path", r.URL.Path))
+		w.Header().Set("WWW-Authenticate", basicChallenge)
+		http.Error(w, "Token expired, run depot login or restart depot proxy to create a new token", http.StatusUnauthorized)
+		return
+	}
 	if err != nil {
 		m.log.Warn("invalid JWT token", slog.String("error", err.Error()), slog.String("method", r.Method), slog.String("path", r.URL.Path))
+		w.Header().Set("WWW-Authenticate", basicChallenge)
 		http.Error(w, "Invalid authorization token", http.StatusUnauthorized)
 		return
 	}
@@ -77,6 +90,7 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if authorizedKey == nil {
 		m.log.Warn("key not found in auth config", slog.String("fingerprint", keyFingerprint))
+		w.Header().Set("WWW-Authenticate", basicChallenge)
 		http.Error(w, "Invalid authorization token", http.StatusUnauthorized)
 		return
 	}

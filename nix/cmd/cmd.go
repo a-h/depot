@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/a-h/depot/cmd/globals"
 	"github.com/a-h/depot/nix/push"
@@ -14,7 +15,7 @@ type NixCmd struct {
 }
 
 type NixPushCmd struct {
-	Target     string   `arg:"" help:"Target cache URL to push to"`
+	Target     string   `arg:"" help:"URL of the depot server, or its Nix cache URL, to push to" env:"DEPOT_SERVER"`
 	Identity   string   `help:"Path to the SSH key to authenticate with" short:"i" env:"DEPOT_IDENTITY"`
 	Stdin      bool     `help:"Read store paths and flake references from stdin" default:"false"`
 	FlakeRefs  []string `help:"Flake references to push"`
@@ -35,7 +36,11 @@ func (cmd *NixPushCmd) Run(globals *globals.Globals) error {
 	if err != nil {
 		return err
 	}
-	pusher := push.New(log, cmd.Target, rt, cmd.Identity)
+	target := strings.TrimSuffix(cmd.Target, "/")
+	if !strings.HasSuffix(target, "/nix") {
+		target += "/nix"
+	}
+	pusher := push.New(log, target, rt, cmd.Identity)
 
 	if cmd.Stdin {
 		return pusher.PushFromStdin(ctx)

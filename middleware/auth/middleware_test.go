@@ -3,15 +3,19 @@ package auth_test
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h/depot/auth"
 	authmiddleware "github.com/a-h/depot/middleware/auth"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/go-cmp/cmp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -91,5 +95,124 @@ func TestRequestsAreAuthorizedAgainstTheAuthFile(t *testing.T) {
 				t.Errorf("expected status %d, got %d", test.expected, w.Code)
 			}
 		})
+	}
+}
+
+func TestTokensAreAcceptedInEitherAuthorizationScheme(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate key: %v", err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatalf("failed to create signer: %v", err)
+	}
+	token, err := auth.CreateJWT(signer)
+	if err != nil {
+		t.Fatalf("failed to create token: %v", err)
+	}
+	config := &auth.AuthConfig{
+		Keys:               []auth.AuthorizedKey{{Permission: auth.PermissionRead, PublicKey: signer.PublicKey()}},
+		RequireAuthForRead: true,
+	}
+
+	tests := []struct {
+		name              string
+		setAuthorization  func(r *http.Request)
+		expectedStatus    int
+		expectedChallenge string
+	}{
+		{
+			name: "tokens are accepted as bearer tokens",
+			setAuthorization: func(r *http.Request) {
+				r.Header.Set("Authorization", "Bearer "+token)
+			},
+			expectedStatus: http.StatusNoContent,
+		},
+		{
+			name: "tokens are accepted as basic auth passwords",
+			setAuthorization: func(r *http.Request) {
+				r.SetBasicAuth("depot", token)
+			},
+			expectedStatus: http.StatusNoContent,
+		},
+		{
+			name: "invalid basic auth passwords are rejected with a challenge",
+			setAuthorization: func(r *http.Request) {
+				r.SetBasicAuth("depot", "not-a-token")
+			},
+			expectedStatus:    http.StatusUnauthorized,
+			expectedChallenge: `Basic realm="depot"`,
+		},
+		{
+			name:              "requests without credentials are rejected with a challenge",
+			setAuthorization:  func(r *http.Request) {},
+			expectedStatus:    http.StatusUnauthorized,
+			expectedChallenge: `Basic realm="depot"`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			log := slog.New(slog.NewTextHandler(io.Discard, nil))
+			handler := authmiddleware.New(log, config, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+
+			r := httptest.NewRequest(http.MethodGet, "/go/example.com/mod/@v/list", nil)
+			test.setAuthorization(r)
+			w := httptest.NewRecorder()
+
+			handler.ServeHTTP(w, r)
+
+			if w.Code != test.expectedStatus {
+				t.Errorf("expected status %d, got %d", test.expectedStatus, w.Code)
+			}
+			if got := w.Header().Get("WWW-Authenticate"); got != test.expectedChallenge {
+				t.Errorf("expected WWW-Authenticate %q, got %q", test.expectedChallenge, got)
+			}
+		})
+	}
+}
+
+func TestExpiredTokensAreRejectedWithAMessageThatExplainsHowToRenewThem(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate key: %v", err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatalf("failed to create signer: %v", err)
+	}
+	config := &auth.AuthConfig{
+		Keys:               []auth.AuthorizedKey{{Permission: auth.PermissionRead, PublicKey: signer.PublicKey()}},
+		RequireAuthForRead: true,
+	}
+	signingString, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, auth.JWTClaims{
+		KeyFingerprint: ssh.FingerprintSHA256(signer.PublicKey()),
+		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-48 * time.Hour)),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-24 * time.Hour)),
+		},
+	}).SigningString()
+	if err != nil {
+		t.Fatalf("failed to create token: %v", err)
+	}
+	token := signingString + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte(signingString)))
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := authmiddleware.New(log, config, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	r := httptest.NewRequest(http.MethodGet, "/nix/nix-cache-info", nil)
+	r.SetBasicAuth("depot", token)
+	w := httptest.NewRecorder()
+
+	handler.ServeHTTP(w, r)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("expected status %d, got %d", http.StatusUnauthorized, w.Code)
+	}
+	if diff := cmp.Diff("Token expired, run depot login or restart depot proxy to create a new token\n", w.Body.String()); diff != "" {
+		t.Errorf("unexpected body (-expected +got):\n%s", diff)
 	}
 }

@@ -61,7 +61,7 @@ func (cmd *Save) Run(globals *globals.Globals) error {
 }
 
 type Push struct {
-	Target string `arg:"" help:"Target depot URL to push to"`
+	Target string `arg:"" help:"Target depot URL to push to" env:"DEPOT_SERVER"`
 	Dir    string `help:"Directory containing NPM packages to push" default:".depot-storage/npm" env:"DEPOT_NPM_DIR"`
 	Token  string `help:"JWT authentication token" env:"DEPOT_TOKEN"`
 }

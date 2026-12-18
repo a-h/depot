@@ -10,7 +10,6 @@ import (
 
 	"github.com/a-h/depot/auth"
 	"github.com/a-h/depot/web"
-	"golang.org/x/crypto/ssh"
 )
 
 // Server represents a proxy server that adds authentication headers.
@@ -30,7 +29,7 @@ func NewServer(log *slog.Logger, targetURL string, transport http.RoundTripper, 
 	}
 
 	// Create JWT token from available SSH keys.
-	jwtToken, err := createJWTFromSSHKeys(log, identity)
+	jwtToken, err := auth.CreateJWTFromSSHKeys(log, identity)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create JWT token: %w", err)
 	}
@@ -107,57 +106,4 @@ func StartProxyOnPort(log *slog.Logger, targetURL string, transport http.RoundTr
 	}
 
 	return actualAddr, cleanup, nil
-}
-
-// createJWTFromSSHKeys discovers SSH keys and creates a JWT token.
-func createJWTFromSSHKeys(log *slog.Logger, identity string) (string, error) {
-	if identity != "" {
-		signer, err := auth.LoadIdentity(log, identity)
-		if err != nil {
-			return "", err
-		}
-		if !auth.IsSupportedKeyType(signer.PublicKey()) {
-			return "", fmt.Errorf("identity %s uses unsupported key type %s", identity, signer.PublicKey().Type())
-		}
-		log.Info("using SSH key for authentication", slog.String("fingerprint", ssh.FingerprintSHA256(signer.PublicKey())), slog.String("identity", identity))
-		return auth.CreateJWT(signer)
-	}
-
-	keys, err := auth.DiscoverSSHKeys(log)
-	if err != nil {
-		return "", fmt.Errorf("failed to discover SSH keys: %w", err)
-	}
-
-	if len(keys) == 0 {
-		return "", fmt.Errorf("no SSH keys found")
-	}
-
-	log.Debug("searching key files", slog.Any("keys", keys))
-
-	// Try to find a key that can be used for signing.
-	for _, keyInfo := range keys {
-		if keyInfo.Signer == nil {
-			log.Debug("skipping key without signer", slog.String("fingerprint", keyInfo.Fingerprint))
-			continue
-		}
-
-		// Check if this is a supported key type for JWT signing.
-		pubKey := keyInfo.Signer.PublicKey()
-		if !auth.IsSupportedKeyType(pubKey) {
-			log.Debug("skipping unsupported key type", slog.String("type", pubKey.Type()), slog.String("fingerprint", keyInfo.Fingerprint))
-			continue
-		}
-
-		// Create JWT token.
-		token, err := auth.CreateJWT(keyInfo.Signer)
-		if err != nil {
-			log.Debug("failed to create JWT", slog.String("error", err.Error()), slog.String("fingerprint", keyInfo.Fingerprint))
-			continue
-		}
-
-		log.Info("using SSH key for authentication", slog.String("fingerprint", keyInfo.Fingerprint), slog.String("source", keyInfo.Source))
-		return token, nil
-	}
-
-	return "", fmt.Errorf("no usable SSH keys found for JWT signing")
 }

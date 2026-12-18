@@ -125,12 +125,10 @@ depot go push http://localhost:8080
 ```bash
 # Point GOPROXY at your depot server.
 export GOPROXY=http://localhost:8080/go,direct
-export GONOSUMCHECK='*'
 export GONOSUMDB='*'
 
 # Or configure persistently.
 go env -w GOPROXY=http://localhost:8080/go,direct
-go env -w GONOSUMCHECK='*'
 go env -w GONOSUMDB='*'
 ```
 
@@ -140,7 +138,7 @@ In an air-gapped environment, omit `,direct` so that Go does not attempt to fall
 export GOPROXY=http://localhost:8080/go
 ```
 
-`GONOSUMCHECK` and `GONOSUMDB` disable checksum database lookups, which are unreachable in an air-gapped environment.
+`GONOSUMDB='*'` disables checksum database lookups for every module, because the checksum database is unreachable in an air-gapped environment.
 
 Then use Go as normal:
 
@@ -288,7 +286,7 @@ FIDO2 security keys (`sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@opens
 
 ### Choosing a Key
 
-By default, the `proxy` and `nix push` commands use the first supported key they find, preferring agent keys over key files. Use `-i` / `--identity` (or `DEPOT_IDENTITY`) to choose a key, in the same way as `ssh -i`:
+By default, the `login`, `proxy`, and `nix push` commands use the first supported key they find, preferring agent keys over key files. Use `-i` / `--identity` (or `DEPOT_IDENTITY`) to choose a key, in the same way as `ssh -i`:
 
 ```bash
 depot proxy https://my-cache.example.com -i ~/.ssh/id_ed25519
@@ -296,6 +294,21 @@ depot nix push https://my-cache.example.com/nix -i ~/.ssh/id_ed25519 --flake-ref
 ```
 
 If the private key file cannot be read, because it is encrypted or is held in an agent, the matching public key (`~/.ssh/id_ed25519.pub`) is used to select the key from the agent.
+
+### Choosing a Server
+
+The `login`, `proxy`, and `push` commands take the depot server URL as an argument, or from the `DEPOT_SERVER` environment variable. `depot enable` prints shell commands that set `DEPOT_SERVER`, and point Go, pip, uv, and npm at the server:
+
+```bash
+eval "$(depot enable https://my-cache.example.com)"
+depot login -i ~/.ssh/id_ed25519
+depot go push
+depot nix push --flake-refs github:NixOS/nixpkgs#sl
+```
+
+`depot nix push` adds `/nix` to the server URL if it does not end with `/nix`.
+
+`eval "$(depot disable)"` restores the values the variables had before `depot enable`, and unsets the ones that were not set.
 
 ### Authentication Behavior
 
@@ -328,9 +341,20 @@ ssh-keygen -t ed25519 -f ~/.ssh/depot -C "$(whoami)@$(hostname)"
 cat ~/.ssh/depot.pub
 ```
 
+### Using a netrc File
+
+The `depot login` command writes a token to `~/.netrc` (or the file set by `--netrc-file` or `NETRC`), replacing any earlier token for the same server. Go, pip, uv, Nix, and curl read netrc files, so they can use the server without a proxy:
+
+```bash
+depot login https://my-cache.example.com -i ~/.ssh/id_ed25519
+export GOPROXY=https://my-cache.example.com/go
+```
+
+Clients send the token as the password of an HTTP Basic `Authorization` header, so only use a netrc file with a server that uses HTTPS. Go only sends netrc credentials over HTTPS. Nix reads `/etc/nix/netrc` by default, see the `netrc-file` option. Determinate Nix generates its netrc file, so add the file that `depot login` writes to `authentication.additionalNetrcSources` in `/etc/determinate/config.json`, and restart `determinate-nixd` after each login.
+
 ### Token Lifetime
 
-Tokens are valid for 24 hours. `depot proxy` creates one token when it starts and does not renew it, so requests through a proxy that has been running for more than 24 hours fail with `401 Invalid authorization token`. Restart the proxy at least once a day. `depot nix push` creates a new token each time it runs.
+Tokens are valid for 24 hours, and the server rejects tokens that expire more than 24 hours after the request. `depot proxy` creates one token when it starts and does not renew it. When a token expires, the server responds with `401 Token expired, run depot login or restart depot proxy to create a new token`. `depot nix push` creates a new token each time it runs.
 
 ### Supported Upload Formats
 
@@ -527,7 +551,7 @@ export DOWNLOAD_DIR=$(mktemp -d)
 echo "Downloading artifacts to $DOWNLOAD_DIR"
 
 # Download Go modules from depot.
-GOPROXY=$DEPOT_GO_URL GONOSUMCHECK='*' GONOSUMDB='*' go mod download rsc.io/quote@v1.5.2
+GOPROXY=$DEPOT_GO_URL GONOSUMDB='*' go mod download rsc.io/quote@v1.5.2
 
 # Download NPM packages from depot.
 npm pack --registry $DEPOT_NPM_URL --pack-destination $DOWNLOAD_DIR express lodash

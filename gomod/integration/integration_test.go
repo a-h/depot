@@ -169,7 +169,6 @@ func main() {
 		cmd.Dir = projectDir
 		cmd.Env = append(os.Environ(),
 			"GOPROXY="+server.URL+"/go",
-			"GONOSUMCHECK=*",
 			"GONOSUMDB=*",
 			"GOPATH="+gopath,
 			"GOFLAGS=-modcacherw",
@@ -185,7 +184,6 @@ func main() {
 		cmd.Dir = projectDir
 		cmd.Env = append(os.Environ(),
 			"GOPROXY="+server.URL+"/go",
-			"GONOSUMCHECK=*",
 			"GONOSUMDB=*",
 			"GOPATH="+gopath,
 		)

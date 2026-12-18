@@ -208,6 +208,46 @@ func TestExpiredTokensAreRejected(t *testing.T) {
 	}
 }
 
+func TestTokensWithoutABoundedExpiryAreRejected(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate key: %v", err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatalf("failed to create signer: %v", err)
+	}
+	config := &auth.AuthConfig{
+		Keys: []auth.AuthorizedKey{{Permission: auth.PermissionReadWrite, PublicKey: signer.PublicKey()}},
+	}
+
+	tests := []struct {
+		name      string
+		expiresAt *jwt.NumericDate
+	}{
+		{name: "tokens without an expiry are rejected", expiresAt: nil},
+		{name: "tokens that expire later than the token lifetime are rejected", expiresAt: jwt.NewNumericDate(time.Now().Add(auth.TokenLifetime + time.Hour))},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			token, err := createEd25519Token(key, auth.JWTClaims{
+				KeyFingerprint: ssh.FingerprintSHA256(signer.PublicKey()),
+				RegisteredClaims: jwt.RegisteredClaims{
+					IssuedAt:  jwt.NewNumericDate(time.Now()),
+					ExpiresAt: test.expiresAt,
+				},
+			})
+			if err != nil {
+				t.Fatalf("failed to create token: %v", err)
+			}
+
+			if _, err = auth.VerifyJWT(token, config); err == nil {
+				t.Fatal("expected verification to fail, but it succeeded")
+			}
+		})
+	}
+}
+
 func TestSupportedKeyTypesAreReported(t *testing.T) {
 	for _, keyType := range keyTypes {
 		signer, err := newSigner(keyType)

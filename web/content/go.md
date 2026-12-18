@@ -31,20 +31,18 @@ Set `GOPROXY` to point at your depot server. Append `,direct` to fall back to th
 ```bash
 # With public fallback.
 export GOPROXY={{.BaseURL}}/go,direct
-export GONOSUMCHECK='*'
 export GONOSUMDB='*'
 
 # Air-gapped: no fallback.
 export GOPROXY={{.BaseURL}}/go
 ```
 
-`GONOSUMCHECK` and `GONOSUMDB` disable checksum database lookups, which are unreachable in air-gapped environments.
+`GONOSUMDB='*'` disables checksum database lookups for every module, because the checksum database is unreachable in air-gapped environments.
 
 ### Persistent configuration
 
 ```bash
 go env -w GOPROXY={{.BaseURL}}/go,direct
-go env -w GONOSUMCHECK='*'
 go env -w GONOSUMDB='*'
 ```
 

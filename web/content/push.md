@@ -86,6 +86,6 @@ depot npm push $PROXY
 nix copy --to $PROXY/nix nixpkgs#hello
 ```
 
-Tokens issued by the proxy are valid for 24 hours, so restart the proxy at least once a day. See [Authentication](/docs/auth).
+Tokens issued by the proxy are valid for 24 hours. When the token expires, requests fail with `401 Token expired`, and you need to restart the proxy. See [Authentication](/docs/auth).
 
 If the server uses a self-signed certificate, pass it with `--ca-cert`, for example `depot --ca-cert depot.crt proxy {{.BaseURL}}`. See [TLS](/docs/tls).
