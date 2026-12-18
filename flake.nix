@@ -96,7 +96,7 @@
           pkgs,
           system,
         }:
-        pkgs.dockerTools.buildLayeredImage {
+        pkgs.dockerTools.streamLayeredImage {
           name = "ghcr.io/a-h/depot";
           tag = "latest";
           contents = [
@@ -143,8 +143,8 @@
     in
     {
       # `nix build` builds the app.
-      # `nix build .#docker-image` builds the Docker container.
-      # You will need a Linux system to build the Docker container.
+      # `nix build .#docker-image` builds a script that streams the Docker image to stdout.
+      # You will need a Linux system to build and run the script.
       # e.g. nix build .#packages.x86_64-linux.docker-image
       packages = forAllSystems (
         { system, pkgs }:
@@ -157,7 +157,7 @@
           depot = default;
         }
         // (
-          if pkgs.stdenv.isLinux then
+          if pkgs.stdenv.hostPlatform.isLinux then
             {
               docker-image = dockerImage {
                 name = name;

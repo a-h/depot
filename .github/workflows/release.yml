@@ -33,7 +33,7 @@ jobs:
 
       - name: Push docker image
         run: |
-          docker load < result
+          ./result | docker load
           docker push ghcr.io/a-h/depot:latest
           docker tag ghcr.io/a-h/depot:latest ghcr.io/a-h/depot:$GITHUB_REF_NAME
           docker push ghcr.io/a-h/depot:$GITHUB_REF_NAME

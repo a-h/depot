@@ -415,17 +415,17 @@ nix build .#docker-image
 
 ### docker-load
 
-Once you've built the image, you can load it into a local Docker daemon with `docker load`.
+The build output is a script that streams the image to stdout. Run it and pipe the output into a local Docker daemon with `docker load`.
 
 ```bash
 docker rmi ghcr.io/a-h/depot:latest || true
-docker load < result
+./result | docker load
 ```
 
 ### microk8s-load
 
 ```bash
-gunzip -c result | microk8s ctr image import -
+./result | microk8s ctr image import -
 ```
 
 ### docker-run
